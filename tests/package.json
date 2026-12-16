@@ -1,0 +1,8 @@
+{
+  "name": "shadow-forge-tests",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "jsnes": "^2.1.0"
+  }
+}

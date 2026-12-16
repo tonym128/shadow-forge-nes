@@ -1,0 +1,9 @@
+gen/
+game.o
+game.map
+game.dbg
+shadow-forge.lbl
+shadow-forge.nes
+tests/node_modules/
+tests/shots/
+tools/__pycache__/
