@@ -8,8 +8,10 @@ ST_INTRO   = 1
 ST_PLAY    = 2
 ST_RELIC   = 3
 ST_PAUSE   = 4
-ST_DEAD    = 5
-ST_VICTORY = 6
+ST_DEAD       = 5
+ST_VICTORY    = 6
+ST_STORY_OPEN = 7
+ST_STORY_END  = 8
 
 ; Polarities
 POL_LIGHT  = 0
@@ -83,6 +85,14 @@ loop_i:       .res 1            ; safe loop index across JSRs!
 loop_j:       .res 1
 tmp_dx:       .res 1
 tmp_dy:       .res 1
+
+; Story scroller state (kept at end of ZP so CHGame RAM addresses never shift!)
+st_line:      .res 1            ; current line index in story table
+st_row:       .res 1            ; next nametable row (0..29) to feed
+st_sub:       .res 1            ; frame divider for 1px scroll
+st_px:        .res 1            ; 0..7 pixels scrolled since last row write
+st_tail:      .res 1            ; trailing blank rows after last story line
+st_guard:     .res 1            ; brief input guard frames
 
 .segment "BSS"
 ; Destructible Boss Rivets (up to 4)

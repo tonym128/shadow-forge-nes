@@ -386,7 +386,7 @@ damage_boss_core:
     lda boss_id
     cmp #(NUM_BOSSES - 1)
     bcc @next_rel
-    jmp enter_victory
+    jmp enter_story_end
 @next_rel:
     jmp enter_relic
 

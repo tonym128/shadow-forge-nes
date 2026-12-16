@@ -53,6 +53,12 @@ game_frame:
 :   cmp #ST_DEAD
     bne :+
     jmp frame_dead
+:   cmp #ST_STORY_OPEN
+    bne :+
+    jmp frame_story
+:   cmp #ST_STORY_END
+    bne :+
+    jmp frame_story
 :   jmp frame_victory
 
 ; =============================================================================
@@ -162,18 +168,211 @@ start_new_run:
     sta p_heat
     lda #4
     sta p_nova
-    jsr enter_intro
+    jsr enter_story_open
     rts
 
 ; =============================================================================
-; COLOSSUS INTRO BANNER (ST_INTRO)
+; OPENING & ENDING STORY SCROLLERS (ST_STORY_OPEN / ST_STORY_END)
+; Smooth 60fps hardware PPU vertical scroll streaming lines off-screen via vbuf
+; =============================================================================
+enter_story_open:
+    lda #ST_STORY_OPEN
+    sta state
+    lda #SONG_TITLE
+    jsr set_song
+    jmp story_setup
+
+enter_story_end:
+    lda #ST_STORY_END
+    sta state
+    lda #SONG_VICTORY
+    jsr set_song
+    ; fall through
+story_setup:
+    jsr ppu_off
+    jsr oam_clear
+    lda #0
+    sta scroll_x
+    sta scroll_y
+    sta scroll_nt
+    sta st_line
+    sta st_sub
+    sta st_px
+    sta st_tail
+    lda #28
+    sta st_row
+    lda #18                     ; brief guard so title START doesn't skip crawl
+    sta st_guard
+
+    lda #$20
+    ldx #$20
+    jsr clear_nt
+
+    ; Palette: gold text on void black (pal_title)
+    lda #<pal_title
+    sta ptr0
+    lda #>pal_title
+    sta ptr0+1
+    jsr load_palette
+    jsr ppu_on
+    rts
+
+frame_story:
+    ; Subtle sprite escort in the lower corners!
+    lda state
+    cmp #ST_STORY_END
+    beq @end_spr
+    ; Opening: tiny flickering 8x8 Cinder Spark in left margin!
+    lda #8
+    sta spr_x
+    lda #200
+    sta spr_y
+    lda frame
+    and #$08
+    beq :+
+    lda #SPR_P_T1_B
+    bne :++
+:   lda #SPR_P_T1_A
+:   sta spr_t
+    lda #0
+    sta spr_a
+    jsr spr
+    jmp @spr_done
+@end_spr:
+    ; Ending: radiant Tier 4 Solar Forge in left margin!
+    lda #4
+    sta spr_x
+    lda #194
+    sta spr_y
+    lda #SPR_P_T4
+    sta spr_t
+    lda #0
+    sta spr_a
+    jsr meta16
+@spr_done:
+    jsr oam_finish
+
+    ; Skip anytime on A or START (after brief guard)
+    lda st_guard
+    beq @chk_skip
+    dec st_guard
+    jmp @do_scroll
+@chk_skip:
+    lda pad_new
+    and #(BTN_START | BTN_A | BTN_B)
+    beq @do_scroll
+    jmp @finish_story
+
+@do_scroll:
+    ; Advance scroll_y by +1px every 3 frames (smooth classic cinema crawl!)
+    inc st_sub
+    lda st_sub
+    cmp #3
+    bcs :+
+    rts
+:   lda #0
+    sta st_sub
+
+    inc scroll_y
+    lda scroll_y
+    cmp #240
+    bcc :+
+    lda #0
+    sta scroll_y
+:
+    inc st_px
+    lda st_px
+    cmp #8
+    bcc @wait_s
+    lda #0
+    sta st_px
+
+    ; Every 8 pixels scrolled -> feed 1 line (text or blank spacer) into st_row!
+    ; Blank spacer on odd st_row? Easier: use st_row's bit 0 for spacing!
+    lda st_row
+    and #$01
+    bne @feed_blank
+
+    ; Check if story lines remain
+    lda state
+    cmp #ST_STORY_END
+    beq @len_end
+    lda #STORY_OPEN_LEN
+    bne @cmp_len
+@len_end:
+    lda #STORY_END_LEN
+@cmp_len:
+    cmp st_line
+    beq @feed_tail
+    bcc @feed_tail
+
+    ; Load pointer to story line st_line
+    ldx st_line
+    lda state
+    cmp #ST_STORY_END
+    beq @ptr_end
+    lda story_open_lo,x
+    sta ptr0
+    lda story_open_hi,x
+    sta ptr0+1
+    jmp @write_row
+@ptr_end:
+    lda story_end_lo,x
+    sta ptr0
+    lda story_end_hi,x
+    sta ptr0+1
+@write_row:
+    inc st_line
+    lda st_row
+    ldy #3                      ; col 3 (26 chars -> cols 3..28 centered!)
+    jsr nt_addr
+    jsr vb_text
+    jmp @adv_row
+
+@feed_tail:
+    inc st_tail
+    lda st_tail
+    cmp #16                     ; let final line scroll cleanly up & off!
+    bcs @finish_story
+@feed_blank:
+    lda #<str_blank26
+    sta ptr0
+    lda #>str_blank26
+    sta ptr0+1
+    lda st_row
+    ldy #3
+    jsr nt_addr
+    jsr vb_text
+
+@adv_row:
+    inc st_row
+    lda st_row
+    cmp #30
+    bcc @wait_s
+    lda #0
+    sta st_row
+@wait_s:
+    rts
+
+@finish_story:
+    lda #0
+    sta scroll_y
+    lda state
+    cmp #ST_STORY_END
+    beq @go_vic
+    jmp enter_intro
+@go_vic:
+    jmp enter_victory
+
+; =============================================================================
+; COLOSSUS !! WARNING !! INTRO SCREEN (ST_INTRO)
 ; =============================================================================
 enter_intro:
     jsr ppu_off
     jsr oam_clear
     lda #ST_INTRO
     sta state
-    lda #85                     ; ~1.4s or skip with A/START
+    lda #130                    ; ~2.1s dramatic warning (skippable with A/START!)
     sta state_timer
     lda #0
     sta scroll_x
@@ -183,74 +382,163 @@ enter_intro:
     ldx #$20
     jsr clear_nt
 
+    ; Draw top & bottom diagonal hazard stripes (rows 4..5 and rows 24..25)
+    lda #$20
+    ldx #$80
+    jsr vram_addr
+    lda #$0C
+    ldx #64
+@hs1:
+    sta PPUDATA
+    dex
+    bne @hs1
+
+    lda #$23
+    ldx #$00
+    jsr vram_addr
+    lda #$0C
+    ldx #64
+@hs2:
+    sta PPUDATA
+    dex
+    bne @hs2
+
+    ; Bold !! WARNING !! sign with warning triangles (row 8)
+    lda #<str_warn_banner
+    sta ptr0
+    lda #>str_warn_banner
+    sta ptr0+1
+    lda #$21
+    ldx #$05
+    jsr print_now
+    ; Stamp warning triangle icons ($0D) at cols 3 & 28 of row 8
+    lda #$21
+    ldx #$03
+    jsr vram_addr
+    lda #$0D
+    sta PPUDATA
+    lda #$21
+    ldx #$1C
+    jsr vram_addr
+    lda #$0D
+    sta PPUDATA
+
+    ; Approaching Colossus header (row 11)
+    lda #<str_warn_sub
+    sta ptr0
+    lda #>str_warn_sub
+    sta ptr0+1
+    lda #$21
+    ldx #$64
+    jsr print_now
+
+    ; COLOSSUS X / 6 (row 13)
     lda #<str_col_hdr
     sta ptr0
     lda #>str_col_hdr
     sta ptr0+1
     lda #$21
-    ldx #$47
+    ldx #$A5
     jsr print_now
-
-    ; Boss number (1..6)
     lda #$21
-    ldx #$55
+    ldx #$B3
     jsr vram_addr
     lda boss_id
     clc
     adc #$31
     sta PPUDATA
 
-    ; Boss name
+    ; Boss Name (row 16, gold pal 1!)
     ldx boss_id
     lda boss_name_lo,x
     sta ptr0
     lda boss_name_hi,x
     sta ptr0+1
-    lda #$21
-    ldx #$A8
+    lda #$22
+    ldx #$08
     jsr print_now
 
-    ; Hint
+    ; Geometric Class Designation (row 18, white pal 2!)
+    ldx boss_id
+    lda boss_shape_lo,x
+    sta ptr0
+    lda boss_shape_hi,x
+    sta ptr0+1
+    lda #$22
+    ldx #$45
+    jsr print_now
+
+    ; Hint (row 21)
     lda #<str_intro_hint
     sta ptr0
     lda #>str_intro_hint
     sta ptr0+1
     lda #$22
-    ldx #$24
+    ldx #$A3
     jsr print_now
 
-    ; Show forged relic count if > 0
-    lda relics
-    beq @no_rel
-    lda #<str_intro_rel
-    sta ptr0
-    lda #>str_intro_rel
-    sta ptr0+1
-    lda #$22
-    ldx #$86
-    jsr print_now
-    lda #$22
-    ldx #$96
+    ; Attributes: rows 16..17 (ay=4) = pal 1 (gold boss name), rows 18..23 (ay=4/5) = pal 2
+    lda #$23
+    ldx #$E0                    ; ay=4 (rows 16..19): top=pal1 ($05), bot=pal2 ($A0) -> $A5
     jsr vram_addr
-    lda boss_id
-    clc
-    adc #$30
+    lda #$A5
+    ldx #8
+@wa4:
     sta PPUDATA
-@no_rel:
+    dex
+    bne @wa4
+    lda #$AA                    ; ay=5 (rows 20..23): pal 2 white
+    ldx #8
+@wa5:
+    sta PPUDATA
+    dex
+    bne @wa5
 
-    lda #<pal_title
+    lda #<pal_warn0
     sta ptr0
-    lda #>pal_title
+    lda #>pal_warn0
     sta ptr0+1
     jsr load_palette
+    lda #SFX_WARN
+    jsr play_sfx
     jsr ppu_on
     rts
 
 frame_intro:
     jsr oam_finish
+
+    ; Pulse WARNING hazard stripe palette every 10 frames!
+    lda state_timer
+    and #$08
+    beq @wp0
+    lda #<pal_warn1
+    sta ptr0
+    lda #>pal_warn1
+    sta ptr0+1
+    jmp @wpal
+@wp0:
+    lda #<pal_warn0
+    sta ptr0
+    lda #>pal_warn0
+    sta ptr0+1
+@wpal:
+    jsr load_palette
+
+    ; Second klaxon siren beep midway through warning!
+    lda state_timer
+    cmp #80
+    bne :+
+    lda #SFX_WARN
+    jsr play_sfx
+:
+    ; Allow skip after brief 12-frame guard
+    lda state_timer
+    cmp #118
+    bcs @dec_w
     lda pad_new
     and #(BTN_START | BTN_A | BTN_B)
     bne @go
+@dec_w:
     dec state_timer
     bne @wait
 @go:
@@ -933,9 +1221,11 @@ arena_pal_lo:  .byte <pal_tier0,<pal_tier1,<pal_tier2,<pal_void
 arena_pal_hi:  .byte >pal_tier0,>pal_tier1,>pal_tier2,>pal_void
 relic_bit_tbl: .byte REL_TWIN_FLINT, REL_ECHO_WISP, REL_MAGNET, REL_PIERCING, REL_CROWN, 0
 
-str_col_hdr:    .asciiz "=== COLOSSUS   / 6 ==="
-str_intro_hint: .asciiz "BREAK RIVETS * EXPOSE CORE"
-str_intro_rel:  .asciiz "RELICS FORGED:  /5"
+str_warn_banner: .asciiz "!!  W A R N I N G  !!"
+str_warn_sub:    .asciiz "SHADOW COLOSSUS DETECTED"
+str_col_hdr:     .asciiz "=== COLOSSUS   / 6 ==="
+str_intro_hint:  .asciiz "BREAK RIVETS * EXPOSE CORE"
+str_blank26:     .asciiz "                          "
 
 str_rel_top:    .asciiz "COLOSSUS SHATTERED!"
 str_rel_sub:    .asciiz "NEW RELIC FORGED:"

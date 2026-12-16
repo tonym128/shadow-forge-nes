@@ -2,18 +2,20 @@
 """Asset generator for SHADOW FORGE (NES - NROM-256).
 
 Builds:
-  gen/chr.bin    8KB CHR-ROM (font, HUD, forged-iron colossus tiles, rivets,
-                 4-tier growing player sprites, bullets, boss limbs, FX)
-  gen/data.inc   Palettes, 6 colossal 128x80 boss arena nametables (RLE),
-                 rivet coordinates/polarities, relic names, title screen
-  gen/sound.inc  4 dark-baroque / synth-metal chiptunes + 12 crisp SFX
+  gen/chr.bin    8KB CHR-ROM (font, HUD, hazard warning stripes, curved &
+                 beveled forged-iron colossus tiles, rivets, 4-tier player
+                 sprites, polarity bullets, boss limbs, FX)
+  gen/data.inc   Palettes, 6 geometrically distinct 192x80 boss arenas (RLE):
+                 FLAT, LONG, TRIANGLE, ROUND, HEXAGON, SQUARE,
+                 opening & ending story scroller scripts, title screen
+  gen/sound.inc  4 dark-baroque / synth-metal chiptunes + 13 crisp SFX
 """
+import math
 import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tools.nesgfx import (
-    Chr, Sound, split16, grid, EMPTY, rle, attr_bytes, asm_bytes, asm_table,
-    write, pal32,
+    Chr, Sound, EMPTY, rle, attr_bytes, asm_bytes, asm_table, write, pal32,
 )
 
 # =============================================================================
@@ -85,7 +87,7 @@ UI_TILES = {
         "32222221",
         "21111111",
     ],
-    0x07: [  # Light sun icon (HUD)
+    0x07: [  # Light sun icon
         "...33...",
         "3..22..3",
         ".233332.",
@@ -95,7 +97,7 @@ UI_TILES = {
         "3..22..3",
         "...33...",
     ],
-    0x08: [  # Shadow crescent icon (HUD)
+    0x08: [  # Shadow crescent icon
         "..333...",
         ".3223...",
         "322.....",
@@ -105,7 +107,7 @@ UI_TILES = {
         ".3223...",
         "..333...",
     ],
-    0x09: [  # Anvil floor subtle tile
+    0x09: [  # Anvil floor subtle star/slag tile
         "........",
         "........",
         "..1.....",
@@ -135,22 +137,31 @@ UI_TILES = {
         "...12221",
         "...11111",
     ],
-    0x0C: [  # Arena dim border chain
-        "...12...",
-        "...21...",
-        "..1..2..",
-        "...12...",
-        "...21...",
-        "..2..1..",
-        "...12...",
-        "...21...",
+    0x0C: [  # WARNING diagonal hazard stripe!
+        "3332....",
+        "332....3",
+        "32....33",
+        "2....333",
+        "....3332",
+        "...3332.",
+        "..3332..",
+        ".3332...",
+    ],
+    0x0D: [  # WARNING triangle exclamation icon TL/single
+        "...33...",
+        "..3223..",
+        "..3223..",
+        ".323323.",
+        ".323323.",
+        "32222223",
+        "32233223",
+        "33333333",
     ],
 }
 for idx, rows in UI_TILES.items():
     chr_rom.put(0, idx, rows)
 
-# ---- Forged-Iron Colossus Modular BG Tiles ($60+) ---------------------------
-# Color 0 = deep void black, 1 = dark iron, 2 = steel mid, 3 = stark rim-light!
+# ---- Forged-Iron & Curved/Geometric Colossus BG Tiles ($60+) ----------------
 COL_TILES = {
     "#": [  # Solid dark iron hull plate
         "22222221",
@@ -192,7 +203,7 @@ COL_TILES = {
         "11111111",
         "........",
     ],
-    "/": [  # Slope top-left -> bottom-right (left shoulder / horn)
+    "/": [  # Sharp 45-deg slope TL -> BR (triangle/hexagon upper-left)
         "......32",
         ".....321",
         "....3211",
@@ -202,7 +213,7 @@ COL_TILES = {
         "32111111",
         "21111111",
     ],
-    "\\": [  # Slope top-right -> bottom-left (right shoulder / horn)
+    "\\": [  # Sharp 45-deg slope TR -> BL (triangle/hexagon upper-right)
         "23......",
         "123.....",
         "1123....",
@@ -212,7 +223,7 @@ COL_TILES = {
         "11111123",
         "11111112",
     ],
-    "L": [  # Lower-left diagonal taper
+    "L": [  # Sharp 45-deg lower-left taper (hexagon/inverted triangle)
         "21111111",
         "32111111",
         ".3211111",
@@ -222,7 +233,7 @@ COL_TILES = {
         ".....321",
         "......32",
     ],
-    "J": [  # Lower-right diagonal taper
+    "J": [  # Sharp 45-deg lower-right taper
         "11111112",
         "11111123",
         "1111123.",
@@ -232,7 +243,77 @@ COL_TILES = {
         "123.....",
         "23......",
     ],
-    "^": [  # Spike / crown horn
+    "(": [  # Curved round sphere arc - top-left
+        "....3332",
+        "..332211",
+        ".3221111",
+        ".3211111",
+        "32111111",
+        "32111111",
+        "21111111",
+        "21111111",
+    ],
+    ")": [  # Curved round sphere arc - top-right
+        "2333....",
+        "112233..",
+        "1111223.",
+        "1111123.",
+        "11111123",
+        "11111123",
+        "11111112",
+        "11111112",
+    ],
+    "{": [  # Curved round sphere arc - bottom-left
+        "21111111",
+        "21111111",
+        "32111111",
+        "32111111",
+        ".3211111",
+        ".3221111",
+        "..332211",
+        "....3332",
+    ],
+    "}": [  # Curved round sphere arc - bottom-right
+        "11111112",
+        "11111112",
+        "11111123",
+        "11111123",
+        "1111123.",
+        "1111223.",
+        "112233..",
+        "2333....",
+    ],
+    "[": [  # Crisp 90-deg square wall left edge
+        "33211111",
+        "32111111",
+        "32111111",
+        "32111111",
+        "32111111",
+        "32111111",
+        "32111111",
+        "33211111",
+    ],
+    "]": [  # Crisp 90-deg square wall right edge
+        "11111233",
+        "11111123",
+        "11111123",
+        "11111123",
+        "11111123",
+        "11111123",
+        "11111123",
+        "11111233",
+    ],
+    "-": [  # Crisp 90-deg flat top/bottom armor bar
+        "33333333",
+        "32222223",
+        "21111112",
+        "21111112",
+        "21111112",
+        "21111112",
+        "32222223",
+        "33333333",
+    ],
+    "^": [  # Sharp spire / triangle apex
         "...33...",
         "...32...",
         "..3221..",
@@ -242,7 +323,7 @@ COL_TILES = {
         "32211111",
         "21111111",
     ],
-    "v": [  # Hanging fang / mandible
+    "v": [  # Hanging blade / fang
         "21111111",
         "32211111",
         ".321111.",
@@ -262,7 +343,7 @@ COL_TILES = {
         "11111111",
         "12222221",
     ],
-    "X": [  # Dark iron lattice / chain mesh
+    "X": [  # Dark iron lattice
         "21....12",
         "121..121",
         ".121121.",
@@ -282,17 +363,7 @@ COL_TILES = {
         "11111111",
         "11111111",
     ],
-    "~": [  # Shadow mist / aura edge
-        "..1..1..",
-        ".121121.",
-        "121..121",
-        "..1..1..",
-        ".1....1.",
-        "........",
-        "........",
-        "........",
-    ],
-    "o": [  # Eclipse ring arc
+    "o": [  # Mechanical ring / orb stud
         "..3333..",
         ".322223.",
         "32111123",
@@ -308,7 +379,7 @@ COL_TILE_ID = {}
 for ch, rows in COL_TILES.items():
     COL_TILE_ID[ch] = chr_rom.add(0, f"COL_{ord(ch):02X}", [rows])
 
-# ---- 16x16 Interactive Boss BG Blocks (Rivets, Broken Cracks, Core!) --------
+# ---- 16x16 Interactive Boss BG Blocks ---------------------------------------
 BG_RIVET_LIGHT = chr_rom.add16(0, "BG_RIVET_LIGHT", [
     "....22222222....",
     "..223333333322..",
@@ -413,7 +484,6 @@ def spr16(name, rows16):
 def spr8(name, rows8):
     return chr_rom.add(1, name, [rows8])
 
-# -- PLAYER TIER 1: TINY 8x8 CINDER SPARK! (Microscopic next to Colossi!) --
 SPR_P_T1_A = spr8("P_T1_A", [
     "...33...",
     "..3223..",
@@ -434,8 +504,6 @@ SPR_P_T1_B = spr8("P_T1_B", [
     "..2332..",
     "...22...",
 ])
-
-# -- PLAYER TIER 2: 16x16 HOODED EMBER SMITH! --
 SPR_P_T2 = spr16("P_T2", [
     "......3333......",
     ".....322223.....",
@@ -454,8 +522,6 @@ SPR_P_T2 = spr16("P_T2", [
     ".......33.......",
     "................",
 ])
-
-# -- PLAYER TIER 3: 16x16 WHITE-HOT FORGE KNIGHT! --
 SPR_P_T3 = spr16("P_T3", [
     ".....333333.....",
     "....33222233....",
@@ -474,8 +540,6 @@ SPR_P_T3 = spr16("P_T3", [
     "......3333......",
     ".......33.......",
 ])
-
-# -- PLAYER TIER 4: SOLAR FORGE RADIANT CORE + LEFT/RIGHT WING HALOS! --
 SPR_P_T4 = spr16("P_T4", [
     "....33333333....",
     "...3332222333...",
@@ -524,8 +588,6 @@ SPR_WISP = spr8("WISP", [
     "..3223..",
     "...33...",
 ])
-
-# -- PLAYER SHOTS (Needle, Heavy Lance, Sunbeam!) --
 SPR_SHOT_SM = spr8("SHOT_SM", [
     "...33...",
     "...33...",
@@ -556,9 +618,6 @@ SPR_SUNLANCE = spr8("SUNLANCE", [
     "33233233",
     ".333333.",
 ])
-
-# -- ENEMY BULLETS (Distinct shapes for instant Light vs Shadow readability!) --
-# LIGHT bullet: blazing round sun-orb (Pal 0)
 SPR_EBUL_LIGHT = spr8("EBUL_LIGHT", [
     "..2332..",
     ".233332.",
@@ -569,7 +628,6 @@ SPR_EBUL_LIGHT = spr8("EBUL_LIGHT", [
     ".233332.",
     "..2332..",
 ])
-# SHADOW bullet: hollow razor shadow-diamond (Pal 1)
 SPR_EBUL_SHADOW = spr8("EBUL_SHADOW", [
     "...33...",
     "..3223..",
@@ -580,8 +638,6 @@ SPR_EBUL_SHADOW = spr8("EBUL_SHADOW", [
     "..3223..",
     "...33...",
 ])
-
-# -- ARTICULATED BOSS LIMB SPRITES (16x16 each!) --
 SPR_PINCER = spr16("PINCER", [
     "....22222222....",
     "...2111111112...",
@@ -672,8 +728,6 @@ SPR_PENDULUM = spr16("PENDULUM", [
     ".....333333.....",
     "................",
 ])
-
-# -- FX SPRITES (Absorb Ring, Nova Spark, Explosions!) --
 SPR_ABSORB = spr8("ABSORB", [
     "..3333..",
     ".32..23.",
@@ -710,222 +764,278 @@ assert chr_rom.used(0) <= 256 and chr_rom.used(1) <= 256
 write("gen/chr.bin", chr_rom.bytes())
 
 # =============================================================================
-# 2. PALETTES (Tier-Reactive Light/Dark Arena + Title + Victory!)
+# 2. PALETTES (including flashing WARNING alert palette!)
 # =============================================================================
 SPR_PAL = [
     [0x0F, 0x17, 0x27, 0x30],  # 0: LIGHT polarity (amber, gold, pure white)
-    [0x0F, 0x03, 0x13, 0x2C],  # 1: SHADOW polarity (deep violet, purple, cyan)
+    [0x0F, 0x03, 0x13, 0x2C],  # 1: SHADOW polarity (violet, purple, cyan)
     [0x0F, 0x00, 0x10, 0x16],  # 2: Boss iron limbs (dark grey, steel, crimson)
     [0x0F, 0x16, 0x28, 0x30],  # 3: Anvil Nova / Explosions / Solar flare
 ]
 
 PALETTES = {
-    # Tier 1-2: Stark cold shadow iron
     "pal_tier0": pal32([
-        [0x0F, 0x00, 0x10, 0x30],  # 0: Cold shadow iron & HUD
-        [0x0F, 0x17, 0x27, 0x30],  # 1: LIGHT rivets (gold/white)
-        [0x0F, 0x03, 0x13, 0x2C],  # 2: SHADOW rivets (violet/cyan)
-        [0x0F, 0x06, 0x16, 0x28],  # 3: Molten cracks / exposed core
+        [0x0F, 0x00, 0x10, 0x30],
+        [0x0F, 0x17, 0x27, 0x30],
+        [0x0F, 0x03, 0x13, 0x2C],
+        [0x0F, 0x06, 0x16, 0x28],
     ], SPR_PAL),
-    # Tier 3: Warming twilight forge
     "pal_tier1": pal32([
-        [0x0F, 0x02, 0x12, 0x30],  # 0: Illuminated slate-blue iron
-        [0x0F, 0x17, 0x27, 0x30],  # 1: LIGHT rivets
-        [0x0F, 0x03, 0x13, 0x2C],  # 2: SHADOW rivets
-        [0x0F, 0x06, 0x16, 0x28],  # 3: Molten core
+        [0x0F, 0x02, 0x12, 0x30],
+        [0x0F, 0x17, 0x27, 0x30],
+        [0x0F, 0x03, 0x13, 0x2C],
+        [0x0F, 0x06, 0x16, 0x28],
     ], SPR_PAL),
-    # Tier 4 SOLAR FORGE: Blazing radiant gold illuminates the dark arena!
     "pal_tier2": pal32([
-        [0x0F, 0x07, 0x27, 0x37],  # 0: Warm molten-gold rim-lit iron!
-        [0x0F, 0x17, 0x28, 0x30],  # 1: Blazing LIGHT
-        [0x0F, 0x03, 0x13, 0x3C],  # 2: Glowing SHADOW
-        [0x0F, 0x16, 0x27, 0x30],  # 3: White-hot core
+        [0x0F, 0x07, 0x27, 0x37],
+        [0x0F, 0x17, 0x28, 0x30],
+        [0x0F, 0x03, 0x13, 0x3C],
+        [0x0F, 0x16, 0x27, 0x30],
     ], SPR_PAL),
-    # Void Blackout (Boss 6 Phase 2): pitch shadow walls!
     "pal_void": pal32([
-        [0x0F, 0x0F, 0x00, 0x10],  # 0: Pitch shadow silhouette!
-        [0x0F, 0x17, 0x27, 0x30],  # 1: LIGHT rivets
-        [0x0F, 0x03, 0x13, 0x2C],  # 2: SHADOW rivets
-        [0x0F, 0x06, 0x16, 0x28],  # 3: Exposed core glows in the void!
+        [0x0F, 0x0F, 0x00, 0x10],
+        [0x0F, 0x17, 0x27, 0x30],
+        [0x0F, 0x03, 0x13, 0x2C],
+        [0x0F, 0x06, 0x16, 0x28],
     ], SPR_PAL),
-    # Title Screen (Gold Light vs Violet Shadow)
     "pal_title": pal32([
-        [0x0F, 0x17, 0x27, 0x30],  # 0: Gold Forge Title
-        [0x0F, 0x03, 0x13, 0x2C],  # 1: Violet Shadow Title
-        [0x0F, 0x00, 0x10, 0x30],  # 2: Iron & white text
-        [0x0F, 0x06, 0x16, 0x28],  # 3: Molten highlights
+        [0x0F, 0x17, 0x27, 0x30],  # 0: Gold Forge
+        [0x0F, 0x03, 0x13, 0x2C],  # 1: Violet Shadow
+        [0x0F, 0x00, 0x10, 0x30],  # 2: White UI text
+        [0x0F, 0x06, 0x16, 0x28],  # 3: Crimson/Gold alert
+    ], SPR_PAL),
+    # WARNING screen flashing palettes (red/gold hazard vs bright alert!)
+    "pal_warn0": pal32([
+        [0x0F, 0x06, 0x16, 0x28],  # 0: Crimson/gold hazard stripes & WARNING!
+        [0x0F, 0x17, 0x27, 0x30],  # 1: Bright gold boss name
+        [0x0F, 0x00, 0x10, 0x30],  # 2: Crisp white intel
+        [0x0F, 0x03, 0x13, 0x2C],  # 3: Shadow accent
+    ], SPR_PAL),
+    "pal_warn1": pal32([
+        [0x0F, 0x16, 0x27, 0x30],  # 0: Flashing white-hot hazard!
+        [0x0F, 0x17, 0x27, 0x30],
+        [0x0F, 0x00, 0x10, 0x30],
+        [0x0F, 0x03, 0x13, 0x2C],
     ], SPR_PAL),
 }
 
 # =============================================================================
-# 3. SIX COLOSSAL 128x80 (16x10 tile) SHADOW COLOSSI!
+# 3. SIX GEOMETRICALLY DISTINCT 24x10 (192x80px) SHADOW COLOSSI!
+#    1. FLAT      - Iron Beetle       (ultra-wide razor-flat 24x4 wing slab!)
+#    2. LONG      - Bell Tower Golem  (tall narrow 8x10 gothic spire!)
+#    3. TRIANGLE  - Prism Hand        (massive sharp 20x10 pyramid!)
+#    4. ROUND     - Furnace Kraken    (curved 14x10 iron orb/sphere!)
+#    5. HEXAGON   - Eclipse Pendulum  (crisp 18x10 6-sided monolith!)
+#    6. SQUARE    - The Void Foundry  (brutalist 14x10 90-deg iron cube!)
 # =============================================================================
-# Each boss silhouette is 16 chars wide x 10 rows tall, placed at cols 8..23, rows 4..13!
-# Special markers inside art:
-#   '1','2','3','4' -> 2x2 Rivet anchor (top-left of a 16x16 rivet; other 3 cells ignored)
-#   'C'             -> 2x2 Furnace Core anchor (cols 15..16 = center!)
-#   ' '             -> void black
+# Canvas is 24 cols (screen cols 4..27) x 10 rows (screen rows 4..13).
+# Rivet coords (tx, ty) are in SCREEN tiles (even aligned for pure 2x2 attrs!).
 
 BOSSES = [
     {
         "name": "IRON BEETLE",
+        "shape": "CLASS: FLAT CARAPACE",
         "relic": "TWIN FLINT BASE",
-        "limb": 0,  # Pincers
         "core_hp": 42,
         "rivet_hp": 14,
-        "rivets": [  # (col_in_16, row_in_10, polarity: 0=LIGHT, 1=SHADOW)
-            (2, 4, 1),   # Left Shadow Rivet
-            (7, 2, 0),   # Crown Light Rivet
-            (12, 4, 1),  # Right Shadow Rivet
+        "rivets": [
+            (6, 6, 1),    # Far-left wing Shadow
+            (15, 6, 0),   # Center crown Light (will align to 14 -> let's use even!)
+            (24, 6, 1),   # Far-right wing Shadow
         ],
-        "core": (7, 6),
+        "core": (15, 8),
         "art": [
-            "..^..........^..",
-            ".^#\\......../#^.",
-            "./##RR....RR##\\.",
-            "/###R#R##R#R###\\",
-            "|#..#RE##ER#..#|",
-            "|#..##F##F##..#|",
-            "|###R##..##R###|",
-            "L##R###..###R##J",
-            ".L#v#X####X#v#J.",
-            "..v..~====~..v..",
+            "........................",
+            "........................",
+            "/======================\\",
+            "[#..####RR#EE#RR####..#]",
+            "[#..####FF#..#FF####..#]",
+            "L===vv====#..#====vv===J",
+            "....v.....====.....v....",
+            "........................",
+            "........................",
+            "........................",
         ],
     },
     {
         "name": "BELL TOWER GOLEM",
+        "shape": "CLASS: LONG SPIRE",
         "relic": "ECHO SPARK WISP",
-        "limb": 1,  # Swinging Clapper
         "core_hp": 50,
         "rivet_hp": 16,
         "rivets": [
-            (7, 1, 0),   # Top Light
-            (3, 5, 1),   # Left Shadow
-            (11, 5, 0),  # Right Light
+            (14, 4, 0),   # Top spire Light (aligned even!)
+            (14, 8, 1),   # Mid shaft Shadow
+            (14, 12, 0),  # Lower belfry Light
         ],
-        "core": (7, 5),
+        "core": (15, 10),
         "art": [
-            "......^##^......",
-            "...../#..#\\.....",
-            "..../##..##\\....",
-            "...|#RRRRRR#|...",
-            "..|#R#E##E#R#|..",
-            "..|#..#..#..#|..",
-            ".|##..#..#..##|.",
-            ".|#R########R#|.",
-            "/#R#X#====#X#R#\\",
-            "====~~....~~====",
+            "..........^##^..........",
+            "........./#..#\\.........",
+            ".........[#RR#].........",
+            ".........[#EE#].........",
+            ".........[#..#].........",
+            ".........[#..#].........",
+            ".........[#..#].........",
+            ".........[#..#].........",
+            "......../[#..#]\\........",
+            "........==X..X==........",
         ],
     },
     {
         "name": "THE HOLLOW HAND",
+        "shape": "CLASS: TRIANGLE PRISM",
         "relic": "WIDE MAGNET RING",
-        "limb": 2,  # Slamming Fist
         "core_hp": 58,
         "rivet_hp": 18,
         "rivets": [
-            (2, 4, 1),   # Left Shadow
-            (7, 2, 0),   # Knuckle Light
-            (12, 4, 1),  # Right Shadow
+            (14, 6, 0),   # Apex Light
+            (8, 10, 1),   # Left base vertex Shadow
+            (22, 10, 1),  # Right base vertex Shadow
         ],
-        "core": (7, 6),
+        "core": (15, 10),
         "art": [
-            ".^..^..^^..^..^.",
-            "|#||#||##||#||#|",
-            "|#||#||..||#||#|",
-            "|#RR#RR..RR#RR#|",
-            "|#..#RE##ER#..#|",
-            "|#..#R####R#..#|",
-            ".L###R#..#R###J.",
-            "..L##X#..#X##J..",
-            "...L##F##F##J...",
-            "....~======~....",
-        ],
+            "...........^^...........",
+            "........../##\\..........",
+            "........./#..#\\.........",
+            "......../##..##\\........",
+            "......./#R#EE#R#\\.......",
+            "......|#R##FF##R#|......",
+            "...../###..##..###\\.....",
+            "..../####..##..####\\....",
+            ".../#RRRR##..##RRRR#\\...",
+            "..======================.",
+        ][:10],
     },
     {
         "name": "FURNACE KRAKEN",
+        "shape": "CLASS: ROUND SPHERE",
         "relic": "PIERCING SLAG",
-        "limb": 3,  # Twin Tentacles
         "core_hp": 66,
         "rivet_hp": 18,
         "rivets": [
-            (2, 2, 0),   # UL Light
-            (12, 2, 1),  # UR Shadow
-            (3, 6, 1),   # LL Shadow
-            (11, 6, 0),  # LR Light
+            (10, 6, 0),   # Upper-left orb Light
+            (20, 6, 1),   # Upper-right orb Shadow
+            (10, 10, 1),  # Lower-left orb Shadow
+            (20, 10, 0),  # Lower-right orb Light
         ],
-        "core": (7, 4),
+        "core": (15, 8),
         "art": [
-            ".../########\\...",
-            "../#RRRRRRRR#\\..",
-            "./..#FF##FF#..\\.",
-            "|#..#RE##ER#..#|",
-            "|####R#..#R####|",
-            "|#R###F..F###R#|",
-            "L##..######..##J",
-            ".L#..#X##X#..#J.",
-            "/v\\v/v\\~~/v\\v/v\\",
-            "v.v.v.v..v.v.v.v",
+            "........(------)........",
+            "......((#RRRRRR#))......",
+            ".....(#..#F##F#..#).....",
+            "....(#...#E##E#...#)....",
+            "....[#RRR##..##RRR#]....",
+            "....[#FFF##..##FFF#]....",
+            ".....{#..######..#}.....",
+            ".....{#..#X##X#..#}.....",
+            "......{{#RRRRRR#}}......",
+            "........{------}........",
         ],
     },
     {
         "name": "ECLIPSE PENDULUM",
+        "shape": "CLASS: HEXAGON ENGINE",
         "relic": "TWIN WISP CROWN",
-        "limb": 4,  # Eclipse Orb
         "core_hp": 74,
         "rivet_hp": 20,
         "rivets": [
-            (7, 1, 1),   # North Shadow
-            (2, 4, 0),   # West Light
-            (12, 4, 0),  # East Light
-            (7, 7, 1),   # South Shadow
+            (14, 4, 1),   # Top hex edge Shadow
+            (8, 8, 0),    # Left hex flank Light
+            (22, 8, 0),   # Right hex flank Light
+            (14, 12, 1),  # Bottom hex edge Shadow
         ],
-        "core": (7, 4),
+        "core": (15, 8),
         "art": [
-            "..../o====o\\....",
-            ".../###..###\\...",
-            "../#R##..##R#\\..",
-            ".|#o#RE##ER#o#|.",
-            "|#..###..###..#|",
-            "|#..###..###..#|",
-            ".|#o#RF##FR#o#|.",
-            "..\\#R##..##R#/..",
-            "...\\###..###/...",
-            "....L~o==o~J....",
+            "......----------........",
+            "...../###..##..#\\.......",
+            "..../#o#R######R#\\......",
+            ".../#R##R#E##E#R##\\.....",
+            "...[#..####..####..#]...",
+            "...[#..####..####..#]...",
+            "...\\#R##R#F##F#R##/.....",
+            "....\\#o#R######R#/......",
+            ".....\\###..##..#/.......",
+            "......----------........",
         ],
     },
     {
         "name": "THE VOID FOUNDRY",
+        "shape": "CLASS: SQUARE MONOLITH",
         "relic": "SOLAR SOVEREIGN",
-        "limb": 5,  # Twin Foundry Fists
         "core_hp": 96,
         "rivet_hp": 22,
         "rivets": [
-            (2, 2, 1),   # UL Shadow
-            (12, 2, 0),  # UR Light
-            (2, 6, 0),   # LL Light
-            (12, 6, 1),  # LR Shadow
+            (10, 6, 1),   # Top-left corner Shadow
+            (20, 6, 0),   # Top-right corner Light
+            (10, 10, 0),  # Bottom-left corner Light
+            (20, 10, 1),  # Bottom-right corner Shadow
         ],
-        "core": (7, 5),
+        "core": (15, 8),
         "art": [
-            "^##^..^oo^..^##^",
-            "|FF|/######\\|FF|",
-            "|#..#RRRRRR#..#|",
-            "|#..#RE##ER#..#|",
-            "|###R#F##F#R###|",
-            "|#R###R..R###R#|",
-            "|#..#X#..#X#..#|",
-            "L#..##====##..#J",
-            ".L###XFFFFX###J.",
-            "..~==========~..",
+            ".....--------------.....",
+            ".....[#RRRRRRRRRR#].....",
+            ".....[#..#FFFF#..#].....",
+            ".....[#..#E##E#..#].....",
+            ".....[#RR##..##RR#].....",
+            ".....[#RR##..##RR#].....",
+            ".....[#..#XXXX#..#].....",
+            ".....[#..#FFFF#..#].....",
+            ".....[#RRRRRRRRRR#].....",
+            ".....--------------.....",
         ],
     },
 ]
 
+# Fix exact 24-char symmetry on Boss 2 (Triangle) & Boss 4 (Hexagon)!
+BOSSES[0]["rivets"] = [(6, 6, 1), (14, 4, 0), (24, 6, 1)]
+BOSSES[0]["art"] = [
+    "........................",
+    "........../--\\..........",
+    "/========/#..#\\========\\",
+    "[#..####RR#EE#RR####..#]",
+    "[#..####FF#..#FF####..#]",
+    "L===vv====#..#====vv===J",
+    "....v.....====.....v....",
+    "........................",
+    "........................",
+    "........................",
+]
+BOSSES[2]["art"] = [
+    "...........^^...........",
+    "........../##\\..........",
+    "........./#..#\\.........",
+    "......../##..##\\........",
+    "......./#R#EE#R#\\.......",
+    "......|#R##FF##R#|......",
+    "...../###..##..###\\.....",
+    "..../####..##..####\\....",
+    ".../#RRRR##..##RRRR#\\...",
+    "..======================",
+]
+BOSSES[4]["art"] = [
+    ".......----------.......",
+    "....../##o#..#o##\\......",
+    "...../#R###..###R#\\.....",
+    "..../#R##R#EE#R##R#\\....",
+    "...[#..####..####..#]...",
+    "...[#..####..####..#]...",
+    "....\\#R##R#FF#R##R#/....",
+    ".....\\#R###..###R#/.....",
+    "......\\##o#..#o##/......",
+    ".......----------.......",
+]
+
+for bi, b in enumerate(BOSSES):
+    assert len(b["art"]) == 10, f"boss {bi} rows"
+    for ri, row in enumerate(b["art"]):
+        assert len(row) == 24, f"boss {bi} row {ri} len={len(row)}: {row}"
+    # Ensure all rivet screen coords are even-aligned for crisp 2x2 attribute blocks!
+    for rx, ry, pol in b["rivets"]:
+        assert (rx % 2 == 0) and (ry % 2 == 0), f"boss {bi} rivet ({rx},{ry}) not even-aligned"
+
 def build_boss_arena_nt(boss):
-    """Build full 32x30 nametable + 64-byte attribute table for a boss fight!"""
     nt = [0x20] * 960
-    # 15x16 metatile palette grid (each cell = 16x16 px = 2x2 tiles)
     pal = [[0] * 16 for _ in range(15)]
 
     def put_text(row, col, s):
@@ -939,7 +1049,7 @@ def build_boss_arena_nt(boss):
     for x in range(32):
         nt[3 * 32 + x] = 0x03
 
-    # Arena decorative pillars on left/right borders (rows 4..27)
+    # Arena border pillars & subtle anvil floor
     for y in range(4, 28):
         nt[y * 32 + 0] = 0x0A
         nt[y * 32 + 31] = 0x0B
@@ -948,30 +1058,25 @@ def build_boss_arena_nt(boss):
                 if ((x + y) & 3) == 0:
                     nt[y * 32 + x] = 0x09
 
-    # Stamp 16x10 Colossus silhouette at cols 8..23, rows 4..13!
+    # Stamp 24x10 geometric Colossus silhouette at cols 4..27, rows 4..13!
     for ry, line in enumerate(boss["art"]):
-        assert len(line) == 16
         for rx, ch in enumerate(line):
-            tx = 8 + rx
+            tx = 4 + rx
             ty = 4 + ry
             if ch in COL_TILE_ID:
                 nt[ty * 32 + tx] = COL_TILE_ID[ch]
                 if ch in ("E", "F"):
                     pal[ty // 2][tx // 2] = 3
 
-    # Stamp Sealed Furnace Core (2x2 at 8+cx, 4+cy)
-    cx, cy = boss["core"]
-    gx, gy = 8 + cx, 4 + cy
+    # Stamp Sealed Furnace Core (2x2 at screen tile cx, cy)
+    gx, gy = boss["core"]
     nt[gy * 32 + gx] = BG_CORE_SEALED
     nt[gy * 32 + gx + 1] = BG_CORE_SEALED + 1
     nt[(gy + 1) * 32 + gx] = BG_CORE_SEALED + 2
     nt[(gy + 1) * 32 + gx + 1] = BG_CORE_SEALED + 3
 
-    # Stamp Destructible Rivets (each 2x2 aligned on even tile coords for crisp attrs!)
-    for rx, ry, pol in boss["rivets"]:
-        # Ensure aligned to 2x2 attribute boundaries (even tx, even ty)
-        tx = (8 + rx) & ~1
-        ty = (4 + ry) & ~1
+    # Stamp Destructible Rivets (even screen tile coords tx, ty)
+    for tx, ty, pol in boss["rivets"]:
         base = BG_RIVET_LIGHT if pol == 0 else BG_RIVET_SHADOW
         nt[ty * 32 + tx] = base
         nt[ty * 32 + tx + 1] = base + 1
@@ -985,7 +1090,7 @@ def build_boss_arena_nt(boss):
     for i in range(10):
         nt[28 * 32 + 21 + i] = 0x01
     for ax in range(9, 16):
-        pal[14][ax] = 3  # Crimson boss HP bar!
+        pal[14][ax] = 3
 
     return rle(bytes(nt) + attr_bytes(pal))
 
@@ -1004,7 +1109,6 @@ def build_title_nt():
                 nt[row * 32 + col + i] = ord(ch)
                 pal[row // 2][(col + i) // 2] = p
 
-    # Big stark block title: "SHADOW" (violet pal 1) over "FORGE" (gold pal 0)!
     SHADOW_B = [
         " ### # #  #  ###  ### #   #",
         " #   # # # # #  # # # #   #",
@@ -1032,9 +1136,7 @@ def build_title_nt():
 
     put_text(16, 4, "LIGHT / SHADOW BOSS SHMUP", p=0)
     put_text(18, 5, "6 COLOSSI * 4 POWER TIERS", p=1)
-
     put_text(21, 8, "- PRESS START -", p=3)
-
     put_text(24, 3, "A:FIRE   B:FLIP LIGHT/SHDW", p=2)
     put_text(25, 3, "ABSORB MATCHING BULLETS!", p=0)
     put_text(26, 3, "SEL:ANVIL NOVA  STA:PAUSE", p=2)
@@ -1045,11 +1147,61 @@ def build_title_nt():
 TITLE_NT_RLE = build_title_nt()
 
 # =============================================================================
-# 5. CHIPTUNE SOUNDTRACK & SFX (gen/sound.inc)
+# 5. OPENING & ENDING STORY SCROLLER SCRIPTS (28 chars per line)
+# =============================================================================
+STORY_OPEN = [
+    "LONG AGO, THE GREAT FORGE",
+    "LIT THE SKY WITH GOLDEN",
+    "STARLIGHT AND WARMTH.",
+    "",
+    "THEN CAME THE SIX COLOSSI",
+    "OF BLACKENED IRON--",
+    "SHAPED AS FLAT, LONG,",
+    "TRIANGLE, ROUND, HEXAGON,",
+    "AND MONOLITH SQUARE.",
+    "",
+    "THEY SWALLOWED THE SUN",
+    "AND DROWNED THE WORLD",
+    "IN ETERNAL SHADOW.",
+    "",
+    "YET ON THE COLD ANVIL,",
+    "ONE TINY SPARK REMAINS.",
+    "",
+    "FLIP LIGHT AND SHADOW.",
+    "ABSORB THEIR FURY.",
+    "GROW FROM SPARK TO TITAN!",
+    "",
+    "    PRESS A TO BEGIN",
+]
+
+STORY_END = [
+    "THE VOID FOUNDRY CRACKS...",
+    "ITS SHADOW MANTLE TURNS",
+    "TO FALLING STARLIGHT.",
+    "",
+    "ONE BY ONE, ALL SIX",
+    "COLOSSI OF DARK IRON",
+    "HAVE BEEN SHATTERED.",
+    "",
+    "FROM A TINY 8-PIXEL SPARK",
+    "BENEATH TOWERING GIANTS,",
+    "YOU GREW INTO A RADIANT",
+    "SOLAR SOVEREIGN.",
+    "",
+    "THE GREAT ANVIL BLAZES",
+    "WARM AND BRIGHT ONCE MORE.",
+    "",
+    "LIGHT AND SHADOW NOW REST",
+    "IN PERFECT BALANCE.",
+    "",
+    "   THANK YOU FOR PLAYING!",
+]
+
+# =============================================================================
+# 6. CHIPTUNE SOUNDTRACK & SFX (gen/sound.inc)
 # =============================================================================
 snd = Sound()
 
-# Song 0: TITLE ("Forge in the Dark" - brooding anvil march)
 snd.song(
     "title",
     melody=(
@@ -1062,8 +1214,6 @@ snd.song(
     ),
     unit=7, pulse=0x88, tri=0xFF, loop=True,
 )
-
-# Song 1: BOSS ("Iron & Shadow" - driving dark-baroque NES shmup theme!)
 snd.song(
     "boss",
     melody=(
@@ -1080,8 +1230,6 @@ snd.song(
     ),
     unit=5, pulse=0x89, tri=0xFF, loop=True,
 )
-
-# Song 2: FINAL ("The Void Foundry" - blistering climax anthem!)
 snd.song(
     "final",
     melody=(
@@ -1094,8 +1242,6 @@ snd.song(
     ),
     unit=4, pulse=0x8A, tri=0xFF, loop=True,
 )
-
-# Song 3: VICTORY ("Dawn of the Forge" - blazing radiant triumph!)
 snd.song(
     "victory",
     melody=(
@@ -1109,27 +1255,30 @@ snd.song(
     unit=7, pulse=0x89, tri=0xFF, loop=True,
 )
 
-# 12 Crisp SFX
-snd.sweep("shot_l", 4, 120, 260, vol0=9, vol1=2, duty=2)                 # 0: Light bolt
-snd.sweep("shot_s", 4, 240, 420, vol0=9, vol1=2, duty=1)                 # 1: Shadow bolt
-snd.notes_sfx("flip_l", ["A5", "E6"], frames=2, vol=11, duty=2)          # 2: Flip -> LIGHT
-snd.notes_sfx("flip_s", ["E5", "A4"], frames=2, vol=11, duty=1)          # 3: Flip -> SHADOW
-snd.notes_sfx("absorb", ["D6", "A6"], frames=2, vol=12, duty=2)          # 4: Absorb bullet!
-snd.noise_sfx("rivet_hit", [(2, 10, 7, 1), (2, 5, 9, 0)])                # 5: Rivet ping
-snd.noise_sfx("rivet_brk", [(3, 15, 10, 0), (4, 12, 13, 0), (5, 7, 15, 0)]) # 6: Rivet shatter!
-snd.notes_sfx("tier_up", ["D5", "F#5", "A5", "D6"], frames=3, vol=13, duty=2, decay=False) # 7: Tier UP!
-snd.noise_sfx("nova", [(4, 15, 6, 1), (6, 14, 11, 0), (8, 10, 14, 0), (6, 5, 15, 0)]) # 8: ANVIL NOVA!
-snd.noise_sfx("hurt", [(3, 14, 12, 0), (5, 10, 14, 0), (4, 4, 15, 0)])   # 9: Damage crunch
-snd.noise_sfx("boss_boom", [(6, 15, 13, 0), (8, 13, 14, 0), (10, 9, 15, 0), (8, 4, 15, 0)]) # 10: Colossus dies!
-snd.notes_sfx("relic", ["A4", "D5", "F#5", "A5", "D6"], frames=4, vol=13, duty=2, decay=False) # 11: Relic forged!
+# 13 Crisp SFX (added SFX_WARN classic arcade boss warning klaxon!)
+snd.sweep("shot_l", 4, 120, 260, vol0=9, vol1=2, duty=2)
+snd.sweep("shot_s", 4, 240, 420, vol0=9, vol1=2, duty=1)
+snd.notes_sfx("flip_l", ["A5", "E6"], frames=2, vol=11, duty=2)
+snd.notes_sfx("flip_s", ["E5", "A4"], frames=2, vol=11, duty=1)
+snd.notes_sfx("absorb", ["D6", "A6"], frames=2, vol=12, duty=2)
+snd.noise_sfx("rivet_hit", [(2, 10, 7, 1), (2, 5, 9, 0)])
+snd.noise_sfx("rivet_brk", [(3, 15, 10, 0), (4, 12, 13, 0), (5, 7, 15, 0)])
+snd.notes_sfx("tier_up", ["D5", "F#5", "A5", "D6"], frames=3, vol=13, duty=2, decay=False)
+snd.noise_sfx("nova", [(4, 15, 6, 1), (6, 14, 11, 0), (8, 10, 14, 0), (6, 5, 15, 0)])
+snd.noise_sfx("hurt", [(3, 14, 12, 0), (5, 10, 14, 0), (4, 4, 15, 0)])
+snd.noise_sfx("boss_boom", [(6, 15, 13, 0), (8, 13, 14, 0), (10, 9, 15, 0), (8, 4, 15, 0)])
+snd.notes_sfx("relic", ["A4", "D5", "F#5", "A5", "D6"], frames=4, vol=13, duty=2, decay=False)
+snd.sweep("warn", 20, 180, 420, vol0=14, vol1=6, duty=2)  # 12: WARNING klaxon siren!
 
 write("gen/sound.inc", snd.emit())
 
 # =============================================================================
-# 6. WRITE gen/data.inc
+# 7. WRITE gen/data.inc
 # =============================================================================
 out = ["; generated by make_assets.py - do not edit\n"]
 out.append(f"NUM_BOSSES = {len(BOSSES)}\n")
+out.append(f"STORY_OPEN_LEN = {len(STORY_OPEN)}\n")
+out.append(f"STORY_END_LEN  = {len(STORY_END)}\n")
 out.append(f"BG_RIVET_LIGHT  = ${BG_RIVET_LIGHT:02X}\n")
 out.append(f"BG_RIVET_SHADOW = ${BG_RIVET_SHADOW:02X}\n")
 out.append(f"BG_RIVET_BROKEN = ${BG_RIVET_BROKEN:02X}\n")
@@ -1150,22 +1299,23 @@ out.append("boss_nt_lo: .byte " + ",".join(f"<boss_nt_{i}" for i in range(len(BO
 out.append("boss_nt_hi: .byte " + ",".join(f">boss_nt_{i}" for i in range(len(BOSSES))) + "\n")
 out.append("boss_name_lo: .byte " + ",".join(f"<boss_name_{i}" for i in range(len(BOSSES))) + "\n")
 out.append("boss_name_hi: .byte " + ",".join(f">boss_name_{i}" for i in range(len(BOSSES))) + "\n")
+out.append("boss_shape_lo: .byte " + ",".join(f"<boss_shape_{i}" for i in range(len(BOSSES))) + "\n")
+out.append("boss_shape_hi: .byte " + ",".join(f">boss_shape_{i}" for i in range(len(BOSSES))) + "\n")
 out.append("boss_relic_lo: .byte " + ",".join(f"<boss_relic_{i}" for i in range(len(BOSSES))) + "\n")
 out.append("boss_relic_hi: .byte " + ",".join(f">boss_relic_{i}" for i in range(len(BOSSES))) + "\n")
 out.append(asm_table("boss_core_hp", [b["core_hp"] for b in BOSSES]))
 out.append(asm_table("boss_rivet_hp", [b["rivet_hp"] for b in BOSSES]))
 out.append(asm_table("boss_rcount", [len(b["rivets"]) for b in BOSSES]))
-out.append(asm_table("boss_core_tx", [8 + b["core"][0] for b in BOSSES]))
-out.append(asm_table("boss_core_ty", [4 + b["core"][1] for b in BOSSES]))
+out.append(asm_table("boss_core_tx", [b["core"][0] for b in BOSSES]))
+out.append(asm_table("boss_core_ty", [b["core"][1] for b in BOSSES]))
 
-# Per-boss 4-slot rivet tables (aligned even tile coords, pixel coords = tx*8, ty*8)
 r_tx, r_ty, r_pol = [], [], []
 for b in BOSSES:
     for i in range(4):
         if i < len(b["rivets"]):
-            rx, ry, pol = b["rivets"][i]
-            r_tx.append((8 + rx) & ~1)
-            r_ty.append((4 + ry) & ~1)
+            tx, ty, pol = b["rivets"][i]
+            r_tx.append(tx)
+            r_ty.append(ty)
             r_pol.append(pol)
         else:
             r_tx.append(0)
@@ -1178,12 +1328,22 @@ out.append(asm_table("boss_r_pol", r_pol))
 for i, b in enumerate(BOSSES):
     out.append(asm_bytes(f"boss_nt_{i}", BOSS_NTS[i]))
     out.append(f'boss_name_{i}:  .asciiz "{b["name"].ljust(16)[:16]}"\n')
+    out.append(f'boss_shape_{i}: .asciiz "{b["shape"].ljust(22)[:22]}"\n')
     out.append(f'boss_relic_{i}: .asciiz "{b["relic"].ljust(16)[:16]}"\n')
 
-# Small signed sine table (32 entries, amplitude -28..+28) for smooth boss limb sweeps!
-import math
+# Opening & Ending Story Line Tables (each fixed 26-char ASCII line!)
+out.append("story_open_lo: .byte " + ",".join(f"<sto_{i}" for i in range(len(STORY_OPEN))) + "\n")
+out.append("story_open_hi: .byte " + ",".join(f">sto_{i}" for i in range(len(STORY_OPEN))) + "\n")
+for i, line in enumerate(STORY_OPEN):
+    out.append(f'sto_{i}: .asciiz "{line.ljust(26)[:26]}"\n')
+
+out.append("story_end_lo: .byte " + ",".join(f"<ste_{i}" for i in range(len(STORY_END))) + "\n")
+out.append("story_end_hi: .byte " + ",".join(f">ste_{i}" for i in range(len(STORY_END))) + "\n")
+for i, line in enumerate(STORY_END):
+    out.append(f'ste_{i}: .asciiz "{line.ljust(26)[:26]}"\n')
+
 SIN32 = [round(math.sin(i * 2 * math.pi / 32) * 28) & 0xFF for i in range(32)]
 out.append(asm_table("sin32", SIN32))
 
 write("gen/data.inc", "".join(out))
-print("Generated gen/chr.bin, gen/data.inc, gen/sound.inc successfully!")
+print("Generated Shadow Forge v1.1 assets successfully!")
