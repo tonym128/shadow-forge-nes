@@ -88,7 +88,8 @@ tmp_dy:       .res 1
 
 ; Story scroller state (kept at end of ZP so CHGame RAM addresses never shift!)
 st_line:      .res 1            ; current line index in story table
-st_row:       .res 1            ; next nametable row (0..29) to feed
+st_row:       .res 1            ; next off-screen nametable row (0..29) to feed
+st_nt:        .res 1            ; off-screen nametable to write (0=$2000, 2=$2800)
 st_sub:       .res 1            ; frame divider for 1px scroll
 st_px:        .res 1            ; 0..7 pixels scrolled since last row write
 st_tail:      .res 1            ; trailing blank rows after last story line

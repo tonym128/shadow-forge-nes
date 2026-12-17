@@ -72,6 +72,7 @@ enter_title:
     lda #0
     sta scroll_x
     sta scroll_y
+    sta scroll_nt
 
     lda #$20
     ldx #$20
@@ -194,17 +195,22 @@ story_setup:
     lda #0
     sta scroll_x
     sta scroll_y
-    sta scroll_nt
+    sta scroll_nt               ; visible starts on $2000 (blank)
     sta st_line
+    sta st_row                  ; feed starts at row 0 of off-screen $2800!
     sta st_sub
     sta st_px
     sta st_tail
-    lda #28
-    sta st_row
+    lda #2
+    sta st_nt                   ; off-screen nametable = $2800
     lda #18                     ; brief guard so title START doesn't skip crawl
     sta st_guard
 
+    ; Clear BOTH vertical nametables ($2000 and $2800) to blank spaces!
     lda #$20
+    ldx #$20
+    jsr clear_nt
+    lda #$28
     ldx #$20
     jsr clear_nt
 
@@ -218,7 +224,7 @@ story_setup:
     rts
 
 frame_story:
-    ; Subtle sprite escort in the lower corners!
+    ; Subtle sprite escort in the left margin!
     lda state
     cmp #ST_STORY_END
     beq @end_spr
@@ -273,27 +279,16 @@ frame_story:
 :   lda #0
     sta st_sub
 
-    inc scroll_y
-    lda scroll_y
-    cmp #240
-    bcc :+
-    lda #0
-    sta scroll_y
-:
-    inc st_px
+    ; Before revealing the next 8-pixel row at scanline 239, write it OFF-SCREEN
+    ; into (st_nt, st_row) so it scrolls smoothly up from below with zero wrap artifacts!
     lda st_px
-    cmp #8
-    bcc @wait_s
-    lda #0
-    sta st_px
+    bne @step_scroll
 
-    ; Every 8 pixels scrolled -> feed 1 line (text or blank spacer) into st_row!
-    ; Blank spacer on odd st_row? Easier: use st_row's bit 0 for spacing!
+    ; Blank spacer on odd rows for clean 16px line spacing
     lda st_row
     and #$01
     bne @feed_blank
 
-    ; Check if story lines remain
     lda state
     cmp #ST_STORY_END
     beq @len_end
@@ -306,7 +301,6 @@ frame_story:
     beq @feed_tail
     bcc @feed_tail
 
-    ; Load pointer to story line st_line
     ldx st_line
     lda state
     cmp #ST_STORY_END
@@ -323,46 +317,73 @@ frame_story:
     sta ptr0+1
 @write_row:
     inc st_line
-    lda st_row
-    ldy #3                      ; col 3 (26 chars -> cols 3..28 centered!)
-    jsr nt_addr
-    jsr vb_text
+    jsr story_queue_row
     jmp @adv_row
 
 @feed_tail:
     inc st_tail
     lda st_tail
-    cmp #16                     ; let final line scroll cleanly up & off!
-    bcs @finish_story
+    cmp #18                     ; let final line scroll cleanly all the way off!
+    bcc @feed_blank
+    jmp @finish_story
 @feed_blank:
     lda #<str_blank26
     sta ptr0
     lda #>str_blank26
     sta ptr0+1
-    lda st_row
-    ldy #3
-    jsr nt_addr
-    jsr vb_text
+    jsr story_queue_row
 
 @adv_row:
     inc st_row
     lda st_row
     cmp #30
-    bcc @wait_s
+    bcc @step_scroll
     lda #0
     sta st_row
-@wait_s:
-    rts
+    lda st_nt
+    eor #2                      ; flip off-screen write target $2800 <-> $2000!
+    sta st_nt
+
+@step_scroll:
+    inc scroll_y
+    lda scroll_y
+    cmp #240
+    bcc :+
+    lda #0
+    sta scroll_y
+    lda scroll_nt
+    eor #2                      ; flip visible nametable $2000 <-> $2800!
+    sta scroll_nt
+:   inc st_px
+    lda st_px
+    cmp #8
+    bcc :+
+    lda #0
+    sta st_px
+:   rts
 
 @finish_story:
     lda #0
     sta scroll_y
+    sta scroll_nt
     lda state
     cmp #ST_STORY_END
     beq @go_vic
     jmp enter_intro
 @go_vic:
     jmp enter_victory
+
+; story_queue_row: queue ptr0 (26 chars) to (st_nt, st_row, col 3) via vbuf
+story_queue_row:
+    lda st_row
+    ldy #3
+    jsr nt_addr                 ; tmp1:tmp0 in $2000..$23BF
+    lda st_nt
+    beq :+
+    lda tmp1
+    ora #$08                    ; redirect to $2800..$2BBF!
+    sta tmp1
+:   jmp vb_text
 
 ; =============================================================================
 ; COLOSSUS !! WARNING !! INTRO SCREEN (ST_INTRO)
@@ -377,6 +398,7 @@ enter_intro:
     lda #0
     sta scroll_x
     sta scroll_y
+    sta scroll_nt
 
     lda #$20
     ldx #$20
@@ -556,6 +578,7 @@ start_boss_fight:
     lda #0
     sta scroll_x
     sta scroll_y
+    sta scroll_nt
     sta p_invul
     sta p_fire_cd
     sta p_flip_fx
@@ -800,6 +823,7 @@ enter_relic:
     lda #0
     sta scroll_x
     sta scroll_y
+    sta scroll_nt
 
     ; Grant permanent relic bit for this boss!
     ldx boss_id
@@ -926,6 +950,7 @@ enter_dead:
     lda #0
     sta scroll_x
     sta scroll_y
+    sta scroll_nt
     jsr stop_song
     lda #$FF
     sta cur_song
@@ -1011,6 +1036,7 @@ enter_victory:
     lda #0
     sta scroll_x
     sta scroll_y
+    sta scroll_nt
 
     ; Victory bonus (+5000 pts!)
     lda #5

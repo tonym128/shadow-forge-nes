@@ -19,10 +19,15 @@ shot("01_title");
 g.tap(0, B.BUTTON_START); g.step(10);
 t.ok(g.get("state") === 7, "enters opening story scroller");
 const sy0 = g.get("scroll_y");
-g.step(240); // scroll 80px upward so ~5 prologue lines are onscreen!
+g.step(240); // scroll 80px upward into $2800 so first ~5 prologue lines are onscreen
 t.ok(g.get("scroll_y") !== sy0 && g.get("st_line") >= 3, "opening story scrolls smoothly upward");
-t.ok(g.screenText().includes("GREAT FORGE"), "opening story text rendered to nametable");
+t.ok(g.screenText(0x2800).includes("GREAT FORGE"), "opening story text streams into off-screen $2800");
 shot("01b_story_open");
+
+// Scroll past the full 240px nametable boundary ($2000 -> $2800 -> $2000) to verify zero wrap/bottom corruption!
+g.step(720); // +240px -> now 320px total: scroll_nt flipped to 2, later lines streaming into $2000!
+t.ok(g.get("scroll_nt") === 2 && g.screenText(0x2000).includes("FLIP LIGHT AND SHADOW"), "opening story crosses 240px nametable wrap cleanly without bottom repetition");
+shot("01b_story_wrap");
 
 // Skip opening scroller -> !! WARNING !! screen for Boss 1 (IRON BEETLE - FLAT)
 g.tap(0, B.BUTTON_A); g.step(16);
@@ -123,8 +128,11 @@ for (let f = 0; f < 60 && g.get("state") === 2; f++) g.step(1);
 g.hold(0, []);
 t.ok(g.get("state") === 8, "defeating Void Foundry enters Ending Story Scroller");
 g.step(240);
-t.ok(g.get("st_line") >= 3 && g.screenText().includes("VOID FOUNDRY"), "ending epilogue scrolls smoothly upward");
+t.ok(g.get("st_line") >= 3 && g.screenText(0x2800).includes("VOID FOUNDRY"), "ending epilogue scrolls smoothly upward into $2800");
 shot("10b_story_end");
+g.step(720);
+t.ok(g.get("scroll_nt") === 2 && g.screenText(0x2000).includes("PERFECT BALANCE"), "ending epilogue crosses 240px wrap cleanly");
+shot("10c_story_end_wrap");
 
 g.tap(0, B.BUTTON_A, 2); g.step(8);
 t.ok(g.get("state") === 6 && g.screenText().includes("THE SHADOWS FALL"), "Ending Scroller advances to Victory stats screen");

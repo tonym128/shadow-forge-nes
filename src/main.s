@@ -3,7 +3,7 @@
 ; Light & Shadow Colossus Boss-Rush Shmup
 ; =============================================================================
 .include "defs.inc"
-HEADER_MIRROR = 1
+HEADER_MIRROR = 0               ; horizontal mirroring (2 vertical nametables for seamless scrolling!)
 
 .include "core.s"
 .include "gen/data.inc"
